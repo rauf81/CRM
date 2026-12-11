@@ -1,0 +1,25 @@
+# .NET build output
+backend/**/bin/
+backend/**/obj/
+*.user
+*.suo
+.vs/
+
+# Local secrets (use appsettings.Example.json as a template)
+backend/**/appsettings.json
+
+# Angular / Node
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+npm-debug.log*
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Environment files
+.env
+.env.*

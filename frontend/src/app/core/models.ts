@@ -8,7 +8,7 @@ export const STAGE_LABEL: Record<DealStage, string> = {
 export const PAYMENT_METHODS = ['Cash', 'Bank Transfer', 'Credit Card', 'Cheque', 'Other'];
 
 export interface User { id: number; fullName: string; email: string; role: Role; isActive: boolean; }
-export interface LoginResponse { token: string; expiresAt: string; user: User; }
+export interface LoginResponse { expiresAt: string; user: User; }
 
 export interface CompanySettings { companyName: string; logoUrl: string | null; currency: string; defaultTaxRate: number; address: string | null; }
 

@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using CrmApi.Models;
 
 namespace CrmApi.Dtos;
@@ -8,7 +8,7 @@ public record CompanySettingsDto(string CompanyName, string? LogoUrl, string Cur
 
 public record UpdateCompanySettingsRequest(
     [Required, StringLength(200)] string CompanyName,
-    string? LogoUrl,
+    [StringLength(500)] string? LogoUrl,
     [Required, StringLength(3, MinimumLength = 3)] string Currency,
     [Range(0, 100)] decimal DefaultTaxRate,
     string? Address);

@@ -1,25 +1,69 @@
 @import "tailwindcss";
 
+/* Theme tokens. Components only use these variables, so switching data-theme on <html> re-colours the app at run time. */
 @theme {
-  --color-primary: #4F46E5;
-  --color-primary-dark: #4338CA;
-  --color-success: #10B981;
-  --color-danger: #EF4444;
-  --color-canvas: #F8FAFC;
+  --color-primary: #0F766E;
+  --color-primary-dark: #115E59;
+  --color-primary-light: #0D9488;
+  --color-primary-50: #F0FDFA;
+  --color-primary-100: #99F6E4;
+  --color-accent: #FBBF24;
+  --color-success: #16A34A;
+  --color-danger: #DC2626;
+  --color-canvas: #F4F6FA;
+}
+
+:root {
+  --surface: #FFFFFF;
+  --surface-input: #FFFFFF;
+  --page-text: #0F172A;
+  color-scheme: light;
+}
+
+/* 1 · Teal light is the default (values above). */
+
+/* 2 · Indigo light */
+[data-theme="indigo"] {
+  --color-primary: #4F46E5; --color-primary-dark: #4338CA; --color-primary-light: #6366F1;
+  --color-primary-50: #EEF2FF; --color-primary-100: #C7D2FE; --color-canvas: #F5F6FB;
+}
+
+/* 3 · Rose sunset */
+[data-theme="rose"] {
+  --color-primary: #E11D48; --color-primary-dark: #BE123C; --color-primary-light: #F43F5E;
+  --color-primary-50: #FFF1F2; --color-primary-100: #FECDD3; --color-canvas: #FFF7F5;
+}
+
+/* 4 · Midnight dark: remaps the slate scale and tinted badges used across the templates */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #1E293B; --surface-input: #0F172A; --page-text: #E2E8F0;
+  --color-primary: #6366F1; --color-primary-dark: #4F46E5; --color-primary-light: #4F46E5;
+  --color-primary-50: #26305A; --color-primary-100: #C7D2FE; --color-canvas: #0F172A;
+  --color-success: #34D399; --color-danger: #F87171;
+  --color-slate-50: #1E293B; --color-slate-100: #263247; --color-slate-200: #334155; --color-slate-300: #475569;
+  --color-slate-400: #94A3B8; --color-slate-500: #94A3B8; --color-slate-600: #CBD5E1; --color-slate-700: #E2E8F0;
+  --color-slate-800: #1E293B; --color-slate-900: #0B1120;
+  --color-emerald-100: #064E3B; --color-emerald-700: #6EE7B7;
+  --color-red-50: #3B1219; --color-red-100: #7F1D1D; --color-red-700: #FCA5A5;
+  --color-amber-100: #78350F; --color-amber-200: #92400E; --color-amber-700: #FCD34D; --color-amber-900: #FEF3C7;
+  --color-indigo-100: #312E81; --color-indigo-700: #C7D2FE;
 }
 
 body {
-  background-color: #F8FAFC;
-  color: #0f172a;
+  background-color: var(--color-canvas);
+  color: var(--page-text);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-@utility card { @apply bg-white border border-slate-200 rounded-xl shadow-sm; }
-@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50 disabled:cursor-not-allowed; }
+.bg-white { background-color: var(--surface); }
+
+@utility card { @apply border border-slate-200 rounded-2xl shadow-sm; background-color: var(--surface); }
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition disabled:opacity-50 disabled:cursor-not-allowed; }
 @utility btn-primary { @apply btn bg-primary text-white hover:bg-primary-dark; }
-@utility btn-secondary { @apply btn bg-white text-slate-700 border border-slate-300 hover:bg-slate-50; }
-@utility btn-danger { @apply btn bg-danger text-white hover:bg-red-600; }
-@utility input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary; }
+@utility btn-secondary { @apply btn text-slate-700 border border-slate-300 hover:bg-slate-50; background-color: var(--surface); }
+@utility btn-danger { @apply btn bg-danger text-white hover:bg-red-700; }
+@utility input { @apply w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary; background-color: var(--surface-input); }
 @utility label { @apply block text-xs font-medium text-slate-600 mb-1; }
 @utility badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium; }
 @utility th { @apply px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
@@ -28,6 +72,7 @@ body {
 
 @media print {
   .no-print { display: none !important; }
-  body { background: #fff; }
+  body { background: #fff; color: #0f172a; }
+  .print-area, .print-area * { background: #fff !important; color: #0f172a !important; border-color: #cbd5e1 !important; }
   .print-area { border: none !important; box-shadow: none !important; }
 }

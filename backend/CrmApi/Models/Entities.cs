@@ -32,6 +32,10 @@ public class User
     public UserRole Role { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    // SEC-03: temporary lockout after repeated failed logins
+    public int FailedLoginCount { get; set; }
+    public DateTime? LockoutUntil { get; set; }
 }
 
 // Single-row table: company profile + defaults (US-02, D-04)
@@ -140,4 +144,17 @@ public class InvoiceItem
     public decimal UnitPrice { get; set; }
     // D-04: per-item tax-exempt toggle
     public bool IsTaxExempt { get; set; }
+}
+
+// SEC-10: who did what, when (security-relevant actions)
+public class AuditLog
+{
+    public long Id { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public int? UserId { get; set; }
+    public string Action { get; set; } = string.Empty;
+    public string? Entity { get; set; }
+    public int? EntityId { get; set; }
+    public string? Details { get; set; }
+    public string? IpAddress { get; set; }
 }

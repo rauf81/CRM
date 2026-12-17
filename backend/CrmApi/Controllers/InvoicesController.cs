@@ -1,4 +1,5 @@
 using CrmApi.Auth;
+using System.Text.Json;
 using CrmApi.Data;
 using CrmApi.Dtos;
 using CrmApi.Models;
@@ -12,7 +13,7 @@ namespace CrmApi.Controllers;
 [ApiController]
 [Route("api/invoices")]
 [Authorize(Roles = Roles.AdminOrSalesRep)]
-public class InvoicesController(AppDbContext db) : ControllerBase
+public class InvoicesController(AppDbContext db, AuditService audit) : ControllerBase
 {
     private IQueryable<Invoice> Scoped()
     {
@@ -69,26 +70,32 @@ public class InvoicesController(AppDbContext db) : ControllerBase
 
         var settings = await db.CompanySettings.AsNoTracking().FirstOrDefaultAsync();
 
-        // Sequential number; unique index guards against a race.
-        var last = await db.Invoices.OrderByDescending(i => i.Id).Select(i => i.InvoiceNumber).FirstOrDefaultAsync();
-        var next = last is not null && int.TryParse(last.Replace("INV-", ""), out var n) ? n + 1 : 1;
-
-        var inv = new Invoice
+        // Sequential number; the unique index guards against a race and SEC-15: a collision is retried, not a 500.
+        Invoice inv;
+        for (var attempt = 1; ; attempt++)
         {
-            InvoiceNumber = $"INV-{next:D4}",
-            DealId = deal.Id,
-            ContactId = deal.ContactId,
-            CreatedByUserId = User.Id(),
-            TaxRate = settings?.DefaultTaxRate ?? 0,   // D-04 default pulled automatically
-            DueDate = r.DueDate,
-            Items = r.Items.Select(x => new InvoiceItem
+            var last = await db.Invoices.OrderByDescending(i => i.Id).Select(i => i.InvoiceNumber).FirstOrDefaultAsync();
+            var next = last is not null && int.TryParse(last.Replace("INV-", ""), out var n) ? n + 1 : 1;
+
+            inv = new Invoice
             {
-                Description = x.Description.Trim(), Quantity = x.Quantity, UnitPrice = x.UnitPrice, IsTaxExempt = x.IsTaxExempt
-            }).ToList()
-        };
-        Recalculate(inv);
-        db.Invoices.Add(inv);
-        await db.SaveChangesAsync();
+                InvoiceNumber = $"INV-{next:D4}",
+                DealId = deal.Id,
+                ContactId = deal.ContactId,
+                CreatedByUserId = User.Id(),
+                TaxRate = settings?.DefaultTaxRate ?? 0,   // D-04 default pulled automatically
+                DueDate = r.DueDate,
+                Items = r.Items.Select(x => new InvoiceItem
+                {
+                    Description = x.Description.Trim(), Quantity = x.Quantity, UnitPrice = x.UnitPrice, IsTaxExempt = x.IsTaxExempt
+                }).ToList()
+            };
+            Recalculate(inv);
+            db.Invoices.Add(inv);
+            try { await db.SaveChangesAsync(); break; }
+            catch (DbUpdateException) when (attempt < 3) { db.ChangeTracker.Clear(); }
+        }
+        await audit.LogAsync("InvoiceCreated", "Invoice", inv.Id, $"number={inv.InvoiceNumber} total={inv.Total}");
 
         var created = await Scoped().AsNoTracking().FirstAsync(x => x.Id == inv.Id);
         return CreatedAtAction(nameof(Get), new { id = inv.Id }, ToDto(created, await CurrencyAsync()));
@@ -107,6 +114,7 @@ public class InvoicesController(AppDbContext db) : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "This invoice is Paid and locked. Only an Admin can adjust it." });
 
+        var before = $"status={inv.Status} subtotal={inv.Subtotal} tax={inv.TaxAmount} total={inv.Total} items={inv.Items.Count} due={inv.DueDate:O}";
         inv.DueDate = r.DueDate;
         db.InvoiceItems.RemoveRange(inv.Items);
         inv.Items = r.Items.Select(x => new InvoiceItem
@@ -115,6 +123,8 @@ public class InvoicesController(AppDbContext db) : ControllerBase
         }).ToList();
         Recalculate(inv);
         await db.SaveChangesAsync();
+        await audit.LogAsync(inv.Status == InvoiceStatus.Paid ? "PaidInvoiceAdjusted" : "InvoiceUpdated", "Invoice", inv.Id,
+            $"before[{before}] after[subtotal={inv.Subtotal} tax={inv.TaxAmount} total={inv.Total} items={inv.Items.Count} due={inv.DueDate:O}]");
         return ToDto(inv, await CurrencyAsync());
     }
 
@@ -135,6 +145,7 @@ public class InvoicesController(AppDbContext db) : ControllerBase
         inv.PaidDate = r.PaidDate ?? DateTime.UtcNow;
         inv.PaymentMethod = method;
         await db.SaveChangesAsync();
+        await audit.LogAsync("InvoicePaid", "Invoice", inv.Id, $"method={method} total={inv.Total}");
         return ToDto(inv, await CurrencyAsync());
     }
 
@@ -150,6 +161,7 @@ public class InvoicesController(AppDbContext db) : ControllerBase
         inv.Status = InvoiceStatus.Void;
         inv.VoidReason = r.Reason.Trim();
         await db.SaveChangesAsync();
+        await audit.LogAsync("InvoiceVoided", "Invoice", inv.Id, $"reason={inv.VoidReason}");
         return ToDto(inv, await CurrencyAsync());
     }
 }

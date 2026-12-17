@@ -4,7 +4,7 @@ import {
   ActivityNote, CompanySettings, Contact, Dashboard, Deal, DealStage, Invoice, LoginResponse, Role, User,
 } from './models';
 
-export const API_URL = 'https://localhost:7133/api';
+export const API_URL = '/api';   // same-origin; the dev server proxies it (see proxy.conf.json)
 
 export interface InvoicePayload {
   dealId: number;
@@ -18,6 +18,7 @@ export class ApiService {
 
   login(email: string, password: string) { return this.http.post<LoginResponse>(`${API_URL}/auth/login`, { email, password }); }
   me() { return this.http.get<User>(`${API_URL}/auth/me`); }
+  logout() { return this.http.post<void>(`${API_URL}/auth/logout`, {}); }
 
   users() { return this.http.get<User[]>(`${API_URL}/users`); }
   createUser(u: { fullName: string; email: string; password: string; role: Role }) {

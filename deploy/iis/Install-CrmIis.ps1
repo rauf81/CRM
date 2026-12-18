@@ -4,12 +4,17 @@
     powershell -ExecutionPolicy Bypass -File deploy\iis\Install-CrmIis.ps1 `
         -HostName crm.example.com -CertThumbprint <thumbprint> -SqlServer "DESKTOP-VEG6HC3\SQLEXPRESS01"
 
+  Trial WITHOUT a certificate (plain HTTP, not for real use): leave out -CertThumbprint:
+
+    powershell -ExecutionPolicy Bypass -File .\Install-CrmIis.ps1 -HostName localhost -SqlServer "DESKTOP-VEG6HC3\SQLEXPRESS01"
+
   Running it again with a new package is the update procedure. See README-IIS.md first.
   Secrets are stored as app-pool environment variables; no password is written to any file in the site folder.
 #>
 param(
     [Parameter(Mandatory)][string]$HostName,
-    [Parameter(Mandatory)][string]$CertThumbprint,
+    [string]$CertThumbprint,               # leave out for an HTTP-only trial (insecure)
+    [int]$HttpPort = 80,
     [string]$SqlServer,
     [string]$ConnectionString,            # alternative to -SqlServer, e.g. SQL login. Avoid typing passwords on a shared screen.
     [string]$Database = 'CrmPortalDb',
@@ -26,8 +31,15 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 if (-not $isAdmin) { throw 'Run this script in an elevated (Administrator) PowerShell.' }
 if (-not (Test-Path (Join-Path $PackagePath 'CrmApi.dll'))) { throw "No package at $PackagePath. Run Build-IisPackage.ps1 first." }
 if (-not $ConnectionString -and -not $SqlServer) { throw 'Give -SqlServer (uses Windows login of the app pool) or -ConnectionString.' }
-$thumb = ($CertThumbprint -replace '\s', '').ToUpper()
-if (-not (Test-Path "Cert:\LocalMachine\My\$thumb")) { throw "Certificate $thumb not found in Cert:\LocalMachine\My." }
+$insecure = [string]::IsNullOrWhiteSpace($CertThumbprint)
+if (-not $insecure) {
+    $thumb = ($CertThumbprint -replace '\s', '').ToUpper()
+    if (-not (Test-Path "Cert:\LocalMachine\My\$thumb")) { throw "Certificate $thumb not found in Cert:\LocalMachine\My." }
+} else {
+    Write-Warning 'No certificate given: the site will use plain HTTP. Passwords and the login cookie are NOT protected. Trial use only.'
+}
+$scheme = if ($insecure) { 'http' } else { 'https' }
+$origin = if ($insecure -and $HttpPort -ne 80) { "http://${HostName}:$HttpPort" } elseif ($insecure) { "http://$HostName" } else { "https://$HostName" }
 
 # ---- IIS features --------------------------------------------------------------------------------
 Write-Host 'Enabling IIS features...'
@@ -77,12 +89,13 @@ if (-not $jwtKey) {
 }
 $vars = [ordered]@{
     ASPNETCORE_ENVIRONMENT            = 'Production'
-    ASPNETCORE_HTTPS_PORT             = '443'
+    ASPNETCORE_HTTPS_PORT             = if ($insecure) { '' } else { '443' }
+    Security__AllowInsecureHttp       = if ($insecure) { 'true' } else { 'false' }
     ConnectionStrings__DefaultConnection = $ConnectionString
     Jwt__Key                          = $jwtKey
     Jwt__Issuer                       = 'CrmApi'
     Jwt__Audience                     = 'CrmPortal'
-    Cors__AllowedOrigins__0           = "https://$HostName"
+    Cors__AllowedOrigins__0           = $origin
     ENABLE_LIVE_NOTIFICATIONS         = if ($existing['ENABLE_LIVE_NOTIFICATIONS']) { $existing['ENABLE_LIVE_NOTIFICATIONS'] } else { 'false' }
 }
 # Keep any extra settings added by hand (SMTP_*, WHATSAPP_*, REMINDER_DAILY_HOUR, ...).
@@ -90,22 +103,25 @@ foreach ($k in $existing.Keys) { if (-not $vars.Contains($k)) { $vars[$k] = $exi
 
 Clear-WebConfiguration -PSPath $apphost -Filter $filter
 foreach ($k in $vars.Keys) {
+    if ([string]::IsNullOrEmpty([string]$vars[$k])) { continue }
     Add-WebConfigurationProperty -PSPath $apphost -Filter $filter -Name '.' -Value @{ name = $k; value = [string]$vars[$k] }
 }
 
 # ---- site and bindings ---------------------------------------------------------------------------
 if (-not $siteExists) {
-    New-Website -Name $SiteName -PhysicalPath $PhysicalPath -ApplicationPool $PoolName -Port 80 -HostHeader $HostName | Out-Null
+    New-Website -Name $SiteName -PhysicalPath $PhysicalPath -ApplicationPool $PoolName -Port $HttpPort -HostHeader $HostName | Out-Null
 } else {
     Set-ItemProperty "IIS:\Sites\$SiteName" -Name physicalPath -Value $PhysicalPath
     Set-ItemProperty "IIS:\Sites\$SiteName" -Name applicationPool -Value $PoolName
 }
 Set-ItemProperty "IIS:\Sites\$SiteName" -Name applicationDefaults.preloadEnabled -Value $true
 
-if (-not (Get-WebBinding -Name $SiteName -Protocol https -HostHeader $HostName -ErrorAction SilentlyContinue)) {
-    New-WebBinding -Name $SiteName -Protocol https -Port 443 -HostHeader $HostName -SslFlags 1   # 1 = SNI
+if (-not $insecure) {
+    if (-not (Get-WebBinding -Name $SiteName -Protocol https -HostHeader $HostName -ErrorAction SilentlyContinue)) {
+        New-WebBinding -Name $SiteName -Protocol https -Port 443 -HostHeader $HostName -SslFlags 1   # 1 = SNI
+    }
+    (Get-WebBinding -Name $SiteName -Protocol https -HostHeader $HostName).AddSslCertificate($thumb, 'my')
 }
-(Get-WebBinding -Name $SiteName -Protocol https -HostHeader $HostName).AddSslCertificate($thumb, 'my')
 
 # ---- go ------------------------------------------------------------------------------------------
 if (Test-Path $offline) { Remove-Item $offline -Force }
@@ -113,6 +129,6 @@ Restart-WebAppPool -Name $PoolName
 Start-Website -Name $SiteName -ErrorAction SilentlyContinue
 
 Write-Host ''
-Write-Host "Installed. Open https://$HostName"
+Write-Host "Installed. Open $origin"
 Write-Host "If this is the first install, create the database login for 'IIS APPPOOL\$PoolName' (README-IIS.md, step 4), then browse to the site."
 Write-Host 'Then sign in and change the demo passwords straight away (README-IIS.md, step 6).'

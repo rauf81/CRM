@@ -11,8 +11,11 @@ namespace CrmApi.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public class AuthController(AppDbContext db, JwtTokenService tokens, AuditService audit, IWebHostEnvironment env) : ControllerBase
+public class AuthController(AppDbContext db, JwtTokenService tokens, AuditService audit, IWebHostEnvironment env, IConfiguration config) : ControllerBase
 {
+    // The cookie is Secure outside Development. Trial setups without a certificate can switch that off with Security:AllowInsecureHttp=true.
+    private bool SecureCookie => !env.IsDevelopment() && !config.GetValue<bool>("Security:AllowInsecureHttp");
+
     private const int MaxFailedLogins = 5;
     private static readonly TimeSpan LockoutTime = TimeSpan.FromMinutes(15);
 
@@ -49,7 +52,7 @@ public class AuthController(AppDbContext db, JwtTokenService tokens, AuditServic
         await db.SaveChangesAsync();
 
         var (token, expires) = tokens.CreateToken(user);
-        Response.Cookies.Append(AuthCookie.Name, token, AuthCookie.Options(expires, secure: !env.IsDevelopment()));
+        Response.Cookies.Append(AuthCookie.Name, token, AuthCookie.Options(expires, secure: SecureCookie));
         await audit.LogAsync("LoginSuccess", "User", user.Id, null, user.Id);
         return new LoginResponse(expires,
             new UserDto(user.Id, user.FullName, user.Email, user.Role.ToString(), user.IsActive));
@@ -59,7 +62,7 @@ public class AuthController(AppDbContext db, JwtTokenService tokens, AuditServic
     [AllowAnonymous]
     public IActionResult Logout()
     {
-        Response.Cookies.Delete(AuthCookie.Name, new CookieOptions { Path = "/", SameSite = SameSiteMode.Strict, Secure = !env.IsDevelopment() });
+        Response.Cookies.Delete(AuthCookie.Name, new CookieOptions { Path = "/", SameSite = SameSiteMode.Strict, Secure = SecureCookie });
         return NoContent();
     }
 

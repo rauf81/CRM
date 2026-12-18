@@ -62,6 +62,20 @@ If you reuse your existing database, it still has the demo accounts (`admin@crm.
 with the well-known seed passwords. Sign in as the admin, change that password, reset or deactivate the two demo reps,
 and create real users. Do this before anyone else can reach the site.
 
+## Trial without a certificate (plain HTTP)
+For a quick trial on this PC you can skip the certificate: leave out `-CertThumbprint`.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-CrmIis.ps1 -HostName localhost -SqlServer "DESKTOP-VEG6HC3\SQLEXPRESS01"
+```
+The site then listens on `http://localhost` (use `-HttpPort 8080` if port 80 is taken). The script sets the app-pool variable
+`Security__AllowInsecureHttp=true`, which turns off the HTTPS redirect and HSTS and makes the login cookie non-Secure
+(browsers refuse a Secure cookie over HTTP). The app logs a warning at startup.
+
+**Risks:** passwords and the login cookie travel unencrypted. Use it only on this PC or a trusted internal network,
+never over the internet, and change the demo passwords first. To move to HTTPS later, import a certificate and re-run
+the script with `-CertThumbprint`; it switches the setting back to `false` and adds the HTTPS binding. The old HTTP
+binding stays until you remove it in IIS Manager.
+
 ## Updating to a new version
 Rebuild the package (step 1) and run the install script again with the same parameters. It puts the site offline briefly
 (`app_offline.htm`), copies the new files, keeps the existing signing key and any extra settings you added, and restarts

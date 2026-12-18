@@ -90,6 +90,11 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+// Trial hosting without a certificate (Security__AllowInsecureHttp=true): no HTTPS redirect/HSTS, non-Secure login cookie. Never for real use.
+var allowInsecureHttp = builder.Configuration.GetValue<bool>("Security:AllowInsecureHttp");
+if (allowInsecureHttp)
+    app.Logger.LogWarning("Insecure HTTP mode is ON (Security:AllowInsecureHttp). Passwords and the login cookie are not protected. For trial use only.");
+
 // --- Create schema on startup; demo data only in Development (SEC-01) ---
 using (var scope = app.Services.CreateScope())
 {
@@ -107,7 +112,7 @@ else
         ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
         await ctx.Response.WriteAsJsonAsync(new { message = "An unexpected error occurred." });
     }));
-    app.UseHsts();
+    if (!allowInsecureHttp) app.UseHsts();
 }
 
 app.Use(async (ctx, next) =>   // SEC-12 security headers
@@ -119,7 +124,7 @@ app.Use(async (ctx, next) =>   // SEC-12 security headers
     await next();
 });
 
-app.UseHttpsRedirection();
+if (!allowInsecureHttp) app.UseHttpsRedirection();
 app.UseDefaultFiles();   // IIS hosting: the API also serves the built Angular app from wwwroot
 app.UseStaticFiles();
 app.UseRouting();   // after static files, so real files win over the index.html fallback

@@ -120,6 +120,9 @@ app.Use(async (ctx, next) =>   // SEC-12 security headers
 });
 
 app.UseHttpsRedirection();
+app.UseDefaultFiles();   // IIS hosting: the API also serves the built Angular app from wwwroot
+app.UseStaticFiles();
+app.UseRouting();   // after static files, so real files win over the index.html fallback
 app.UseCors(CorsPolicy);
 app.Use(async (ctx, next) =>   // CSRF: writes must carry the custom header
 {
@@ -134,6 +137,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapFallbackToFile("{*path:regex(^(?!api/).*$)}", "index.html");   // deep links such as /leads; /api/* misses stay JSON 404s
 
 app.Run();
 

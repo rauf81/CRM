@@ -150,3 +150,17 @@ From an executive point of view, list the top 5 business risks in this CRM porta
 ```text
 Summarise our CRM plan for a manager in 6 bullet points: who it is for, the problem, what we will build first, key decisions, open questions, and next step.
 ```
+
+
+
+
+## Phase 2 · Claude Chat Prompts (Planning & Architecture Review)
+
+### Prompt 2.1: Full Phase 2 Spec & Alignment Check
+> We have updated our project documentation (`00-safety-rules.md` through `08-ui-design.md` and `CLAUDE.md`) for Phase 2 (Growth & Automation). Please read all Phase 2 sections across these files and confirm:
+> 1. Are there any conflicts between Phase 1 and Phase 2 database schemas?
+> 2. Are all edge cases covered for Bulk CSV Import, Partial Payments, Multi-Currency rate locking, Custom Pipeline Stages, and Automated Email/WhatsApp Reminders?
+> 3. Summarize the exact order in which we should build and migrate Phase 2 modules without breaking existing Phase 1 data.
+
+### Prompt 2.2: Edge Case & Financial Logic Verification
+> Review the Phase 2 invoicing and dashboard KPI rules in `07-dev-specs-and-ui.md` and `00-safety-rules.md`. Walk through a concrete example where we have invoices in USD, AED, and PKR (base currency) with partial payments recorded, and verify the exact SQL/ORM aggregation formulas needed for the Executive Dashboard.

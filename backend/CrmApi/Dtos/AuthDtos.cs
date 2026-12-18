@@ -24,4 +24,4 @@ public record ChangePasswordRequest(
 
 public record ResetPasswordRequest([Required, StringLength(128, MinimumLength = 12)] string NewPassword);
 
-public record AuditLogDto(long Id, DateTime CreatedAt, int? UserId, string Action, string? Entity, int? EntityId, string? Details, string? IpAddress);
+public record AuditLogDto(long Id, DateTime CreatedAt, int? UserId, string Action, string? Entity, int? EntityId, string? Details, string? IpAddress, string? MetadataJson, string? UserName = null);

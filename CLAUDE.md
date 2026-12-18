@@ -21,3 +21,11 @@ This folder is used for **planning and documentation only** for the **Custom CRM
 - `05-decisions-log.md` — Agreed answers (`D-01` to `D-05`) and still-unclear items.
 - `06-user-stories.md` — Final user stories (`US-01` to `US-08`) and Jira issue keys.
 - "07-dev-specs-and-ui.md"
+
+
+## Phase 2 · Engineering & Coding Guidelines
+
+* **Zero-Downtime Migrations:** Always backfill `deals.stage_id` before deprecating `deals.stage`.
+* **Exact Decimal Math:** Use `DECIMAL(12,2)` for money and `DECIMAL(12,6)` for exchange rates—never `FLOAT`.
+* **Service Abstraction:** Route all emails and WhatsApp messages through `NotificationService` (respecting `ENABLE_LIVE_NOTIFICATIONS` dry-run flag) and all deletions/settings edits through `AuditService`.
+* **Mandatory Test Coverage:** Every Phase 2 PR must include tests for partial payments, base-currency KPI aggregation, CSV sanitization, locked pipeline stages, and reminder idempotency.

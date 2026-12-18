@@ -16,12 +16,15 @@ public class DealsController(AppDbContext db) : ControllerBase
 {
     private IQueryable<Deal> Scoped()
     {
-        var q = db.Deals.Include(d => d.Contact).Include(d => d.AssignedToUser).AsQueryable();
+        var q = db.Deals.Include(d => d.Contact).Include(d => d.AssignedToUser).Include(d => d.PipelineStage).AsQueryable();
         return User.IsAdmin() ? q : q.Where(d => d.AssignedToUserId == User.Id());
     }
 
+    /// <summary>Phase 1 enum column kept in step for the 5 default stages only (rollback safety); nothing reads it.</summary>
+    private static DealStage Legacy(int stageId, DealStage fallback) => Enum.IsDefined((DealStage)stageId) ? (DealStage)stageId : fallback;
+
     internal static DealDto ToDto(Deal d) => new(
-        d.Id, d.Title, d.Value, d.Stage.ToString(), d.LossReason,
+        d.Id, d.Title, d.Value, d.PipelineStage?.Name ?? d.Stage.ToString(), d.StageId ?? (int)d.Stage, d.LossReason,
         d.ContactId, d.Contact?.FullName ?? "", d.AssignedToUserId, d.AssignedToUser?.FullName ?? "",
         d.CreatedAt, d.UpdatedAt);
 
@@ -48,10 +51,12 @@ public class DealsController(AppDbContext db) : ControllerBase
         var contact = await contactQ.FirstOrDefaultAsync(c => c.Id == r.ContactId);
         if (contact is null) return BadRequest(new { message = "Contact not found." });
 
+        // A new deal starts in the first non-locked stage of the pipeline.
+        var first = await db.PipelineStages.Where(s => !s.IsSystemLocked).OrderBy(s => s.OrderIndex).FirstAsync();
         var d = new Deal
         {
             Title = r.Title.Trim(), Value = r.Value, ContactId = contact.Id,
-            AssignedToUserId = contact.AssignedToUserId, Stage = DealStage.New
+            AssignedToUserId = contact.AssignedToUserId, Stage = Legacy(first.Id, DealStage.New), StageId = first.Id
         };
         db.Deals.Add(d);
         await db.SaveChangesAsync();
@@ -76,13 +81,13 @@ public class DealsController(AppDbContext db) : ControllerBase
     [HttpPost("{id:int}/stage")]
     public async Task<ActionResult<DealDto>> MoveStage(int id, MoveDealRequest r)
     {
-        if (!Enum.IsDefined(r.Stage))
-            return BadRequest(new { message = "Invalid stage." });
+        var stage = await db.PipelineStages.FirstOrDefaultAsync(s => s.Id == r.StageId);
+        if (stage is null) return BadRequest(new { message = "Invalid stage." });
 
         var d = await Scoped().FirstOrDefaultAsync(x => x.Id == id);
         if (d is null) return NotFound();
 
-        if (r.Stage == DealStage.Lost)
+        if (stage.IsSystemLocked && stage.Name == "Lost")
         {
             if (string.IsNullOrWhiteSpace(r.LossReason))
                 return BadRequest(new { message = "A loss reason is required when marking a deal as Lost." });
@@ -93,7 +98,9 @@ public class DealsController(AppDbContext db) : ControllerBase
             d.LossReason = null;
         }
 
-        d.Stage = r.Stage;
+        d.StageId = stage.Id;
+        d.PipelineStage = stage;
+        d.Stage = Legacy(stage.Id, d.Stage);
         d.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return ToDto(d);

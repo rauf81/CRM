@@ -24,3 +24,25 @@ This folder contains the planning documentation for the **Custom CRM Portal (Pha
 - **Top 3 open questions:** Can Reps create their own leads (Q6)? PDF invoices or a printable view only (Q7)? What happens with duplicate contacts (Q8)?
 - **Jira project key:** CRM
 - **Next step:** Push stories to Jira.
+
+
+
+
+
+## Phase 2 · Growth & Automation (Added Features)
+* **Bulk CSV Import/Export:** Bulk contact onboarding with duplicate detection and CSV reporting across Contacts, Deals, and Invoices.
+* **Automated Reminders:** Scheduled Email and WhatsApp notifications for 24-hour uncontacted leads and overdue invoices.
+* **Partial Payments & Multi-Currency:** Installment ledger tracking (`Partially Paid`) and multi-currency invoicing with locked exchange rates.
+* **Custom Pipeline Builder & Audit Logs:** Admin-configurable sales stages and tamper-proof activity logs.
+
+### New Phase 2 Environment Variables (`.env`)
+```env
+ENABLE_LIVE_NOTIFICATIONS=false
+WHATSAPP_PROVIDER=meta # meta | twilio
+WHATSAPP_API_TOKEN=your_token_here
+WHATSAPP_PHONE_NUMBER_ID=your_phone_id
+SMTP_HOST=https://example.com
+SMTP_PORT=587
+SMTP_USER=user@example.com
+SMTP_PASS=your_password
+```

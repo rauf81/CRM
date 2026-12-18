@@ -14,11 +14,9 @@ import { CompanySettings, Invoice, PAYMENT_METHODS } from '../core/models';
       <div class="no-print flex flex-wrap items-center gap-2 mb-6">
         <a routerLink="/invoices" class="btn-secondary">← Back</a>
         <div class="flex-1"></div>
-        @if (i.status === 'Unpaid') {
-          <a [routerLink]="['/invoices', i.id, 'edit']" class="btn-secondary">Edit</a>
-          <button class="btn-primary" (click)="payOpen.set(true)">Mark as Paid</button>
-        }
-        @if (i.status === 'Paid' && auth.isAdmin()) {
+        @if (i.status === 'Unpaid') { <a [routerLink]="['/invoices', i.id, 'edit']" class="btn-secondary">Edit</a> }
+        @if (i.status === 'Unpaid' || i.status === 'PartiallyPaid') { <button class="btn-primary" (click)="openPay(i)">+ Add payment</button> }
+        @if ((i.status === 'Paid' || i.status === 'PartiallyPaid') && auth.isAdmin()) {
           <a [routerLink]="['/invoices', i.id, 'edit']" class="btn-secondary">Adjust (Admin)</a>
         }
         @if (i.status !== 'Void' && auth.isAdmin()) { <button class="btn-danger" (click)="voidOpen.set(true)">Void</button> }
@@ -37,6 +35,7 @@ import { CompanySettings, Invoice, PAYMENT_METHODS } from '../core/models';
             <p class="text-sm">{{ i.invoiceNumber }}</p>
             @if (i.status === 'Paid') { <span class="badge bg-emerald-100 text-emerald-700 mt-1">Paid (Locked)</span> }
             @else if (i.status === 'Void') { <span class="badge bg-red-100 text-danger mt-1">Void</span> }
+            @else if (i.status === 'PartiallyPaid') { <span class="badge bg-sky-100 text-sky-700 mt-1">Partially Paid</span> }
             @else { <span class="badge bg-amber-100 text-amber-700 mt-1">Unpaid</span> }
           </div>
         </header>
@@ -68,14 +67,36 @@ import { CompanySettings, Invoice, PAYMENT_METHODS } from '../core/models';
           <div class="flex justify-between"><dt>Subtotal</dt><dd>{{ i.subtotal | currency: i.currency }}</dd></div>
           <div class="flex justify-between"><dt>Tax ({{ i.taxRate }}%)</dt><dd>{{ i.taxAmount | currency: i.currency }}</dd></div>
           <div class="flex justify-between font-semibold text-base border-t border-slate-200 pt-2"><dt>Total</dt><dd>{{ i.total | currency: i.currency }}</dd></div>
+          @if (i.amountPaid > 0) {
+            <div class="flex justify-between text-success"><dt>Paid</dt><dd>{{ i.amountPaid | currency: i.currency }}</dd></div>
+            <div class="flex justify-between font-semibold"><dt>Balance due</dt><dd>{{ i.balanceDue | currency: i.currency }}</dd></div>
+          }
         </dl>
+        @if (i.currency !== i.baseCurrency) {
+          <p class="ml-auto max-w-xs mt-2 text-xs text-slate-500">Locked rate: 1 {{ i.currency }} = {{ i.lockedExchangeRate }} {{ i.baseCurrency }}
+            (total ≈ {{ i.total * i.lockedExchangeRate | currency: i.baseCurrency }})</p>
+        }
+        <section class="mt-8">
+          <h2 class="font-semibold text-sm mb-2">Payment history</h2>
+          <table class="min-w-full">
+            <thead><tr><th class="th">Date</th><th class="th">Method</th><th class="th">Reference</th><th class="th">Recorded by</th><th class="th text-right">Amount</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">
+              @for (p of i.payments; track p.id) {
+                <tr><td class="td">{{ p.paymentDate | date: 'mediumDate' }}</td><td class="td">{{ p.method }}</td><td class="td">{{ p.referenceNote }}</td>
+                    <td class="td">{{ p.recordedByName }}</td><td class="td text-right">{{ p.amount | currency: i.currency }}</td></tr>
+              } @empty { <tr><td class="td text-slate-500" colspan="5">No payments recorded.</td></tr> }
+            </tbody>
+          </table>
+        </section>
         @if (i.voidReason) { <p class="mt-6 text-sm text-danger">Void reason: {{ i.voidReason }}</p> }
       </article>
 
       @if (payOpen()) {
         <div class="no-print fixed inset-0 bg-slate-900/40 flex items-center justify-center p-4 z-10">
           <form class="card w-full max-w-sm p-6 space-y-4" [formGroup]="payForm" (ngSubmit)="pay(i)">
-            <h2 class="font-semibold">Record payment</h2>
+            <h2 class="font-semibold">Add payment</h2>
+            <p class="text-sm text-slate-500">Balance due: {{ i.balanceDue | currency: i.currency }}</p>
+            <div><label class="label">Amount ({{ i.currency }})</label><input class="input" type="number" min="0.01" [max]="i.balanceDue" step="0.01" formControlName="amount" /></div>
             <div><label class="label">Payment date</label><input class="input" type="date" formControlName="paidDate" /></div>
             <div>
               <label class="label">Method</label>
@@ -83,7 +104,9 @@ import { CompanySettings, Invoice, PAYMENT_METHODS } from '../core/models';
                 @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
               </select>
             </div>
-            <p class="text-xs text-slate-500">Once paid, only an Admin can adjust or void this invoice.</p>
+            <div><label class="label">Reference note (optional)</label><input class="input" maxlength="500" formControlName="note" /></div>
+            <p class="text-xs text-slate-500">Once a payment is recorded, only an Admin can adjust or void this invoice.</p>
+            @if (payError()) { <p class="error">{{ payError() }}</p> }
             <div class="flex justify-end gap-2">
               <button type="button" class="btn-secondary" (click)="payOpen.set(false)">Cancel</button>
               <button class="btn-primary" [disabled]="payForm.invalid">Confirm</button>
@@ -119,9 +142,12 @@ export class InvoiceDetailPage implements OnInit {
   voidOpen = signal(false);
   methods = PAYMENT_METHODS;
 
+  payError = signal('');
   payForm = this.fb.nonNullable.group({
+    amount: [0, [Validators.required, Validators.min(0.01)]],
     paidDate: [new Date().toISOString().substring(0, 10), Validators.required],
     method: [PAYMENT_METHODS[0], Validators.required],
+    note: [''],
   });
   voidForm = this.fb.nonNullable.group({ reason: ['', [Validators.required, Validators.pattern(/\S/)]] });
 
@@ -133,11 +159,17 @@ export class InvoiceDetailPage implements OnInit {
 
   print() { window.print(); }
 
+  openPay(i: Invoice) {
+    this.payForm.reset({ amount: i.balanceDue, paidDate: new Date().toISOString().substring(0, 10), method: PAYMENT_METHODS[0], note: '' });
+    this.payError.set('');
+    this.payOpen.set(true);
+  }
+
   pay(i: Invoice) {
-    const { paidDate, method } = this.payForm.getRawValue();
-    this.api.payInvoice(i.id, method, new Date(paidDate).toISOString()).subscribe({
+    const { amount, paidDate, method, note } = this.payForm.getRawValue();
+    this.api.recordPayment(i.id, { amount: Number(amount), paymentDate: new Date(paidDate).toISOString(), method, referenceNote: note.trim() || null }).subscribe({
       next: u => { this.inv.set(u); this.payOpen.set(false); this.error.set(''); },
-      error: e => { this.error.set(errorMessage(e)); this.payOpen.set(false); },
+      error: e => this.payError.set(errorMessage(e)),   // modal stays open so the message is next to the field
     });
   }
 

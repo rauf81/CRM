@@ -172,3 +172,27 @@ Maximum 10 lines. Show me the change before saving.
 | Say "do not change any files, just report" when you only want a review | Read-only by design |
 | Start a fresh session for a new task | Long sessions lose earlier instructions |
 | Type `/exit` when finished | Closes the session cleanly |
+
+
+
+
+
+## Phase 2 · Claude Code Prompts (Step-by-Step Build Commands)
+
+### Prompt 3.1: Database Schema Migrations & Seeders
+> Read `CLAUDE.md`, `00-safety-rules.md`, and the Phase 2 section of `07-dev-specs-and-ui.md`. Create the database migrations for `pipeline_stages`, `payments`, `currencies`, `reminder_logs`, and `audit_logs`, and add the new columns to `deals`, `invoices`, and `settings`. Write a safe data-migration script that seeds the 5 default pipeline stages (locking `Won` and `Lost`) and maps all existing Phase 1 deals to their new `stage_id` without any data loss.
+
+### Prompt 3.2: Admin Audit Logs & Custom Pipeline Builder
+> Implement the append-only `AuditService` and hook it into all record deletions, user role updates, and settings changes. Then build the Admin-only Custom Pipeline Stage Builder APIs and UI (`/settings/pipeline` per `08-ui-design.md`), ensuring `Won` and `Lost` cannot be deleted or renamed, and stages with active deals cannot be deleted.
+
+### Prompt 3.3: Multi-Currency & Partial Payments Module
+> Implement the `currencies` management settings and upgrade the Invoices module (`POST /api/invoices/:id/payments` and UI modal per `08-ui-design.md`). Ensure `locked_exchange_rate` is saved at invoice creation, overpayments are blocked, invoice status auto-updates (`Unpaid` -> `Partially Paid` -> `Paid`), and Executive Dashboard KPIs convert all figures to the base currency.
+
+### Prompt 3.4: Bulk CSV Import & Export
+> Implement CSV export endpoints (`GET /api/export/:resource`) for Contacts, Deals, and Invoices, and build the Bulk Contact CSV Import flow (`GET /api/contacts/csv-template` and `POST /api/contacts/import`). Follow all guardrails in `00-safety-rules.md` (2 MB / 1,000-row limit, formula-injection sanitization, duplicate phone/email skipping, and downloadable `errors.csv` report).
+
+### Prompt 3.5: Automated Email & WhatsApp Reminders
+> Create the abstract `NotificationService` (supporting Email and WhatsApp via `.env` with a safe dry-run mode when `ENABLE_LIVE_NOTIFICATIONS` is false). Implement the `checkLeadSLA` (hourly) and `checkOverdueInvoices` (daily) cron jobs, logging every notification in `reminder_logs` to guarantee idempotency and prevent duplicate alerts.
+
+### Prompt 3.6: Phase 2 Automated Tests
+> Write unit and integration tests covering all 5 testing requirements listed in the Phase 2 section of `CLAUDE.md` (partial payment states & overpayment block, multi-currency KPI conversion, CSV duplicate/formula sanitization, locked pipeline stage protection, and cron job idempotency).

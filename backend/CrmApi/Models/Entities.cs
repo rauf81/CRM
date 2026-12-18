@@ -20,7 +20,8 @@ public enum InvoiceStatus
 {
     Unpaid = 1,
     Paid = 2,   // locked for Sales Reps (D-03)
-    Void = 3    // Admin only (D-03 / US-08)
+    Void = 3,   // Admin only (D-03 / US-08)
+    PartiallyPaid = 4   // Phase 2 (D-03): set from the sum of payments
 }
 
 public class User
@@ -48,6 +49,8 @@ public class CompanySettings
     // Percentage, e.g. 10 means 10%
     public decimal DefaultTaxRate { get; set; }
     public string? Address { get; set; }
+    public bool EnableEmailReminders { get; set; }      // Phase 2, default off
+    public bool EnableWhatsAppReminders { get; set; }   // Phase 2, default off
 }
 
 public class Contact
@@ -76,6 +79,9 @@ public class Deal
     public string Title { get; set; } = string.Empty;
     public decimal Value { get; set; }
     public DealStage Stage { get; set; } = DealStage.New;
+    // Phase 2: replaces Stage once the backfill is verified
+    public int? StageId { get; set; }
+    public PipelineStage? PipelineStage { get; set; }
     // Required when Stage == Lost (D-05).
     public string? LossReason { get; set; }
 
@@ -131,6 +137,12 @@ public class Invoice
 
     public string? VoidReason { get; set; }
 
+    // Phase 2 (D-02, D-03)
+    public string CurrencyCode { get; set; } = "USD";
+    public decimal LockedExchangeRate { get; set; } = 1m;
+    public decimal AmountPaid { get; set; }
+    public List<Payment> Payments { get; set; } = new();
+
     public List<InvoiceItem> Items { get; set; } = new();
 }
 
@@ -156,5 +168,52 @@ public class AuditLog
     public string? Entity { get; set; }
     public int? EntityId { get; set; }
     public string? Details { get; set; }
+    public string? MetadataJson { get; set; }
     public string? IpAddress { get; set; }
+}
+
+// Phase 2: admin-managed pipeline (D-01, D-05). Won and Lost are system-locked.
+public class PipelineStage
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int OrderIndex { get; set; }
+    public bool IsSystemLocked { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Phase 2 (D-03): one row per installment
+public class Payment
+{
+    public int Id { get; set; }
+    public int InvoiceId { get; set; }
+    public Invoice? Invoice { get; set; }
+    public decimal Amount { get; set; }
+    public DateTime PaymentDate { get; set; }
+    public string? Method { get; set; }
+    public string? ReferenceNote { get; set; }
+    public int RecordedByUserId { get; set; }
+    public User? RecordedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Phase 2 (D-02): manual exchange-rate table managed by Admin
+public class Currency
+{
+    public string Code { get; set; } = string.Empty;          // primary key, e.g. PKR
+    public string Symbol { get; set; } = string.Empty;
+    public decimal ExchangeRateToBase { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+// Phase 2: every reminder sent or dry-run logged (idempotency / anti-spam)
+public class ReminderLog
+{
+    public long Id { get; set; }
+    public string EntityType { get; set; } = string.Empty;    // LEAD_SLA | INVOICE_OVERDUE
+    public int EntityId { get; set; }
+    public string Channel { get; set; } = string.Empty;       // EMAIL | WHATSAPP
+    public string Recipient { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public DateTime SentAt { get; set; } = DateTime.UtcNow;
 }

@@ -21,3 +21,12 @@
 | 8 | What happens if duplicate contacts are entered? | Duplicate records are one of today's main problems | No | Open |
 | 9 | Which payment methods should be listed in Phase 1? | Standardizes payment tracking (Cash, Bank Transfer, etc.) | No | Open |
 | 10 | What exact KPIs should appear on the main dashboard? | "Key KPIs" is not explicitly defined in the brief | No | Open |
+
+
+## Phase 2 · Open Questions & Clarifications
+
+1. **WhatsApp Provider:** Which provider will be used for automated WhatsApp reminders (Meta Cloud API, Twilio, or a local gateway)? *Decision: Build an abstract `NotificationService` so the provider can be swapped via `.env` keys.*
+2. **CSV Import Row Limit:** What is the maximum number of rows allowed per CSV upload to prevent server timeouts? *Decision: 1,000 rows (max 2 MB) per file.*
+3. **Multi-Currency Exchange Rates:** Should exchange rates be fetched via a third-party API or managed manually by the Admin? *Decision: Manual rate table managed by Admin in Settings, locked onto each invoice at creation time.*
+4. **Overdue Invoice Trigger:** After how many days past the due date should an invoice reminder fire, and how often should it repeat? *Decision: 1 day overdue, repeating every 3 days (max 3 reminders).*
+5. **Deleting Custom Pipeline Stages:** What happens to existing deals if an Admin deletes a custom stage? *Decision: Block deletion if active deals exist in that stage; require Admin to move deals first.*

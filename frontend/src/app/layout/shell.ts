@@ -81,6 +81,9 @@ export class Shell {
       { path: '/invoices', label: 'Invoices' },
     ];
     if (this.auth.isAdmin()) items.push({ path: '/team', label: 'Team & Settings' });
+    if (this.auth.isAdmin()) items.push({ path: '/settings/pipeline', label: 'Pipeline' });
+    if (this.auth.isAdmin()) items.push({ path: '/settings/automation', label: 'Automation' });
+    if (this.auth.isAdmin()) items.push({ path: '/settings/audit-logs', label: 'Audit Logs' });
     return items;
   }
 }

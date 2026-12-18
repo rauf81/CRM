@@ -76,3 +76,22 @@
 - Whether this file should also describe wireframes or a design from Figma/Canva; none was provided, so this draft covers only the implemented UI.
 - How the "24 working hours" rule (D-01) is calculated was not checked in code for this draft.
 - Business rules inside each controller (e.g. rep-only record filtering, Paid-invoice locking) were not verified here; the table above lists only routes and role attributes.
+
+
+
+
+## Phase 2 · Technical Specifications (Database, APIs & Workers)
+
+### 1. Database Schema Changes
+* **New Table `pipeline_stages`:** `id`, `name` (unique), `order_index`, `is_system_locked` (bool), `created_at`.
+* **New Table `payments`:** `id`, `invoice_id` (FK), `amount` (`DECIMAL 12,2`), `payment_date`, `method`, `reference_note`, `recorded_by` (FK), `created_at`.
+* **New Table `currencies`:** `code` (PK, e.g., `PKR`, `USD`), `symbol`, `exchange_rate_to_base` (`DECIMAL 12,6`), `is_active` (bool).
+* **New Table `reminder_logs`:** `id`, `entity_type` (`LEAD_SLA` | `INVOICE_OVERDUE`), `entity_id`, `channel` (`EMAIL` | `WHATSAPP`), `recipient`, `status`, `sent_at`.
+* **New Table `audit_logs`:** `id`, `user_id` (FK), `action`, `entity_type`, `entity_id`, `metadata_json`, `created_at`.
+* **Alter `deals`:** Add `stage_id` (FK -> `pipeline_stages.id`) and backfill from Phase 1 `stage` values.
+* **Alter `invoices`:** Add `due_date`, `currency_code`, `locked_exchange_rate` (`DECIMAL 12,6`), `amount_paid` (`DECIMAL 12,2`), and add `'Partially Paid'` to `status`.
+* **Alter `settings`:** Add `enable_email_reminders` (bool) and `enable_whatsapp_reminders` (bool).
+
+### 2. Scheduled Background Workers
+* **`checkLeadSLA` (Hourly):** Alerts assigned Sales Rep for `New` deals >24h old with no `LEAD_SLA` record in `reminder_logs`.
+* **`checkOverdueInvoices` (Daily at 09:00):** Alerts client for `Unpaid`/`Partially Paid` invoices past `due_date` (max 3 alerts, 3-day gap).

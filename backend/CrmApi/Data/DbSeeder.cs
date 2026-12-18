@@ -44,6 +44,7 @@ public static class DbSeeder
         var d3 = new Deal { Title = "Fabrikam – CRM Rollout", Value = 20000m, Stage = DealStage.ProposalSent, Contact = c3, AssignedToUser = rep2, CreatedAt = now.AddDays(-10), UpdatedAt = now.AddDays(-2) };
         var d4 = new Deal { Title = "Globex – Pilot Project", Value = 4000m, Stage = DealStage.Contacted, Contact = c4, AssignedToUser = rep2, CreatedAt = now.AddHours(-2), UpdatedAt = now.AddHours(-1) };
         var d5 = new Deal { Title = "Fabrikam – Training Package", Value = 3000m, Stage = DealStage.Lost, LossReason = "Budget cut this quarter", Contact = c3, AssignedToUser = rep2, CreatedAt = now.AddDays(-9), UpdatedAt = now.AddDays(-4) };
+        foreach (var d in new[] { d1, d2, d3, d4, d5 }) d.StageId = (int)d.Stage;   // Phase 2 stage_id (matches seeded pipeline_stages)
         db.Deals.AddRange(d1, d2, d3, d4, d5);
 
         // --- Activity notes ---
@@ -63,6 +64,11 @@ public static class DbSeeder
             new InvoiceItem { Description = "CRM licence (10 seats)", Quantity = 10, UnitPrice = 1500m },
             new InvoiceItem { Description = "Setup fee", Quantity = 1, UnitPrice = 5000m });
 
+        // Phase 2: base currency at rate 1; the Paid invoice is fully paid
+        inv1.CurrencyCode = inv2.CurrencyCode = settings.Currency;
+        inv1.AmountPaid = inv1.Total;
+        if (!await db.Currencies.AnyAsync(c => c.Code == settings.Currency))
+            db.Currencies.Add(new Currency { Code = settings.Currency, Symbol = settings.Currency, ExchangeRateToBase = 1m });
         db.Invoices.AddRange(inv1, inv2);
 
         await db.SaveChangesAsync();

@@ -22,7 +22,7 @@ public class DashboardController(AppDbContext db) : ControllerBase
         var now = DateTime.UtcNow;
 
         var contacts = db.Contacts.Include(c => c.AssignedToUser).AsNoTracking().AsQueryable();
-        var deals = db.Deals.Include(d => d.Contact).Include(d => d.AssignedToUser).AsNoTracking().AsQueryable();
+        var deals = db.Deals.Include(d => d.Contact).Include(d => d.AssignedToUser).Include(d => d.PipelineStage).AsNoTracking().AsQueryable();
         var invoices = db.Invoices.AsNoTracking().AsQueryable();
         if (!admin)
         {
@@ -32,12 +32,17 @@ public class DashboardController(AppDbContext db) : ControllerBase
         }
 
         var totalLeads = await contacts.CountAsync();
-        // Active = still in play (not Won / Lost).
+        // Active = still in play: any stage except the locked Won / Lost.
         var activeValue = await deals
-            .Where(d => d.Stage != DealStage.Won && d.Stage != DealStage.Lost)
+            .Where(d => d.PipelineStage == null || !d.PipelineStage.IsSystemLocked)
             .SumAsync(d => (decimal?)d.Value) ?? 0m;
-        var paidRevenue = await invoices.Where(i => i.Status == InvoiceStatus.Paid).SumAsync(i => (decimal?)i.Total) ?? 0m;
-        var unpaid = await invoices.CountAsync(i => i.Status == InvoiceStatus.Unpaid);
+        // Phase 2: everything in the base currency at each invoice's locked rate; void invoices are left out.
+        var live = invoices.Where(i => i.Status != InvoiceStatus.Void);
+        var paidRevenue = Math.Round(await live.SumAsync(i => (decimal?)(i.AmountPaid * i.LockedExchangeRate)) ?? 0m, 2);
+        var open = invoices.Where(i => i.Status == InvoiceStatus.Unpaid || i.Status == InvoiceStatus.PartiallyPaid);
+        var unpaid = await open.CountAsync();
+        var pending = Math.Round(await open.SumAsync(i => (decimal?)((i.Total - i.AmountPaid) * i.LockedExchangeRate)) ?? 0m, 2);
+        var baseCur = await db.CompanySettings.Select(s => s.Currency).FirstOrDefaultAsync() ?? "USD";
 
         // Cheap pre-filter in SQL (>24h wall-clock), then exact working-hours check in memory.
         var cutoff = now.AddHours(-24);
@@ -50,6 +55,6 @@ public class DashboardController(AppDbContext db) : ControllerBase
         var recent = (await deals.OrderByDescending(d => d.UpdatedAt).Take(5).ToListAsync())
             .Select(DealsController.ToDto).ToList();
 
-        return new DashboardDto(totalLeads, activeValue, paidRevenue, unpaid, overdue, recent);
+        return new DashboardDto(totalLeads, activeValue, paidRevenue, unpaid, overdue, recent, pending, baseCur);
     }
 }

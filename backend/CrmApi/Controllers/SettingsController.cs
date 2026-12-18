@@ -34,14 +34,22 @@ public class SettingsController(AppDbContext db, AuditService audit) : Controlle
 
         var s = await db.CompanySettings.FirstOrDefaultAsync();
         if (s is null) { s = new CompanySettings(); db.CompanySettings.Add(s); }
+        var before = new { s.CompanyName, s.LogoUrl, s.Currency, s.DefaultTaxRate, s.Address };
+        var newCurrency = r.Currency.Trim().ToUpperInvariant();
+        if (s.Id != 0 && newCurrency != s.Currency && await db.Invoices.AnyAsync())
+            return Conflict(new { message = "The base currency can't be changed once invoices exist: every exchange rate is relative to it." });
 
         s.CompanyName = r.CompanyName.Trim();
         s.LogoUrl = string.IsNullOrEmpty(logo) ? null : logo;
-        s.Currency = r.Currency.Trim().ToUpperInvariant();
+        s.Currency = newCurrency;
+        var baseRow = await db.Currencies.FirstOrDefaultAsync(c => c.Code == newCurrency);   // base is always rate 1
+        if (baseRow is null) db.Currencies.Add(new Currency { Code = newCurrency, Symbol = newCurrency, ExchangeRateToBase = 1m });
+        else { baseRow.ExchangeRateToBase = 1m; baseRow.IsActive = true; }
         s.DefaultTaxRate = r.DefaultTaxRate;
         s.Address = r.Address?.Trim();
         await db.SaveChangesAsync();
-        await audit.LogAsync("SettingsUpdated", "CompanySettings", s.Id, $"currency={s.Currency} taxRate={s.DefaultTaxRate}");
+        await audit.LogAsync("SettingsUpdated", "CompanySettings", s.Id, $"currency={s.Currency} taxRate={s.DefaultTaxRate}",
+            metadata: new { before, after = new { s.CompanyName, s.LogoUrl, s.Currency, s.DefaultTaxRate, s.Address } });
 
         return new CompanySettingsDto(s.CompanyName, s.LogoUrl, s.Currency, s.DefaultTaxRate, s.Address);
     }

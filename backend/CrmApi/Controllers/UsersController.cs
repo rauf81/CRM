@@ -60,10 +60,12 @@ public class UsersController(AppDbContext db, AuditService audit) : ControllerBa
         if (!active && id == User.Id()) return BadRequest(new { message = "You cannot deactivate your own account." });
         var u = await db.Users.FirstOrDefaultAsync(x => x.Id == id);
         if (u is null) return NotFound();
+        var was = u.IsActive;
         u.IsActive = active;
         if (active) { u.FailedLoginCount = 0; u.LockoutUntil = null; }
         await db.SaveChangesAsync();
-        await audit.LogAsync(active ? "UserActivated" : "UserDeactivated", "User", id);
+        await audit.LogAsync(active ? "UserActivated" : "UserDeactivated", "User", id,
+            metadata: new { before = new { isActive = was }, after = new { isActive = active } });
         return NoContent();
     }
 

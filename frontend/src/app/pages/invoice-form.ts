@@ -6,7 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map, startWith } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { errorMessage } from '../core/auth';
-import { Deal } from '../core/models';
+import { Currency, Deal } from '../core/models';
 
 /** US-06: itemized builder with live subtotal/tax (D-04: default rate, per-item exempt). */
 @Component({
@@ -24,6 +24,13 @@ import { Deal } from '../core/models';
           </select>
         </div>
         <div><label class="label">Due date</label><input class="input" type="date" formControlName="dueDate" /></div>
+        <div>
+          <label class="label">Currency</label>
+          <select class="input" formControlName="currencyCode" (change)="currency.set($any($event.target).value)">
+            @for (c of currencies(); track c.code) { <option [value]="c.code">{{ c.code }} ({{ c.symbol }})</option> }
+          </select>
+          @if (rateNote()) { <p class="text-xs text-slate-500 mt-1">{{ rateNote() }}</p> }
+        </div>
       </div>
 
       <div>
@@ -72,12 +79,19 @@ export class InvoiceFormPage implements OnInit {
   deals = signal<Deal[]>([]);
   taxRate = signal(0);
   currency = signal('USD');
+  currencies = signal<Currency[]>([]);
+  baseCurrency = signal('USD');
+  rateNote = computed(() => {
+    const c = this.currencies().find(x => x.code === this.currency());
+    return c && !c.isBase ? `Rate locked when you save: 1 ${c.code} = ${c.exchangeRateToBase} ${this.baseCurrency()}` : '';
+  });
   error = signal('');
   busy = signal(false);
 
   form = this.fb.group({
     dealId: [null as number | null, Validators.required],
     dueDate: [''],
+    currencyCode: [''],
     items: this.fb.array([this.newItem()]),
   });
   get items() { return this.form.controls.items as FormArray; }
@@ -107,16 +121,22 @@ export class InvoiceFormPage implements OnInit {
 
   ngOnInit() {
     this.api.deals().subscribe(d => this.deals.set(d));
-    this.api.settings().subscribe(s => { this.taxRate.set(s.defaultTaxRate); this.currency.set(s.currency); });
+    this.api.currencies().subscribe(c => this.currencies.set(c));
+    this.api.settings().subscribe(s => {
+      this.taxRate.set(s.defaultTaxRate); this.baseCurrency.set(s.currency);
+      if (!this.editId) { this.currency.set(s.currency); this.form.patchValue({ currencyCode: s.currency }); }
+    });
     if (this.editId) {
       this.api.invoice(this.editId).subscribe(inv => {
         if (inv.status !== 'Unpaid') { this.router.navigate(['/invoices', inv.id]); return; }
         this.taxRate.set(inv.taxRate); // keep the snapshot rate when editing
         this.currency.set(inv.currency);
+        this.form.patchValue({ currencyCode: inv.currency });
         this.items.clear();
         inv.items.forEach(it => this.items.push(this.newItem(it)));
         this.form.patchValue({ dealId: inv.dealId, dueDate: inv.dueDate?.substring(0, 10) ?? '' });
         this.form.controls.dealId.disable();
+        this.form.controls.currencyCode.disable();   // locked after creation
       });
     }
   }
@@ -127,6 +147,7 @@ export class InvoiceFormPage implements OnInit {
     const payload = {
       dealId: v.dealId!,
       dueDate: v.dueDate ? new Date(v.dueDate).toISOString() : null,
+      currencyCode: this.editId ? null : v.currencyCode || null,
       items: (v.items as { description: string; quantity: number; unitPrice: number; isTaxExempt: boolean }[]).map(x => ({
         description: x.description, quantity: Number(x.quantity), unitPrice: Number(x.unitPrice), isTaxExempt: !!x.isTaxExempt,
       })),

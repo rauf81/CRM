@@ -1,17 +1,27 @@
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService, errorMessage } from '../core/auth';
-import { ActivityNote, Contact, User } from '../core/models';
+import { ActivityNote, Contact, ImportResult, User } from '../core/models';
 
 @Component({
   selector: 'app-leads',
-  imports: [DatePipe, ReactiveFormsModule],
+  imports: [DatePipe, FormsModule, ReactiveFormsModule],
   template: `
     <div class="flex items-center justify-between mb-6">
       <h1 class="text-2xl font-semibold">Leads &amp; Contacts</h1>
-      <button class="btn-primary" (click)="openForm(null)">+ New contact</button>
+      <div class="flex gap-2">
+        @if (auth.isAdmin()) { <button class="btn-secondary" (click)="exportCsv()">Export CSV</button> }
+        <button class="btn-secondary" (click)="openImport()">Import CSV</button>
+        <button class="btn-primary" (click)="openForm(null)">+ New contact</button>
+      </div>
+    </div>
+    @if (error() && !formOpen() && !importOpen() && !activityFor()) { <p class="error mb-3">{{ error() }}</p> }
+
+    <div class="flex flex-wrap items-center gap-3 mb-3">
+      <input class="input max-w-xs" name="search" placeholder="Search name, email, phone, company" [ngModel]="search()" (ngModelChange)="onSearch($event)" />
+      <span class="text-sm text-slate-500">{{ rangeText() }}</span>
     </div>
 
     <div class="card overflow-x-auto">
@@ -36,9 +46,14 @@ import { ActivityNote, Contact, User } from '../core/models';
                 <button class="btn-secondary" (click)="openForm(c)">Edit</button>
               </td>
             </tr>
-          } @empty { <tr><td class="td text-slate-500" colspan="6">No contacts yet.</td></tr> }
+          } @empty { <tr><td class="td text-slate-500" colspan="6">{{ search() ? 'No contacts match your search.' : 'No contacts yet.' }}</td></tr> }
         </tbody>
       </table>
+    </div>
+    <div class="flex items-center gap-2 mt-3">
+      <button class="btn-secondary" [disabled]="page() <= 1" (click)="goTo(page() - 1)">Previous</button>
+      <span class="text-sm text-slate-500">Page {{ page() }} of {{ pages() }}</span>
+      <button class="btn-secondary" [disabled]="page() >= pages()" (click)="goTo(page() + 1)">Next</button>
     </div>
 
     @if (formOpen()) {
@@ -63,6 +78,40 @@ import { ActivityNote, Contact, User } from '../core/models';
             <button class="btn-primary" [disabled]="form.invalid">Save</button>
           </div>
         </form>
+      </div>
+    }
+
+    @if (importOpen()) {
+      <div class="fixed inset-0 bg-slate-900/40 flex items-center justify-center p-4 z-10">
+        <div class="card w-full max-w-md p-6 space-y-4">
+          <h2 class="font-semibold">Import contacts from CSV</h2>
+          @if (!result()) {
+            <p class="text-xs text-slate-500">
+              Columns: full_name (required), email, phone, company_name. Up to 1,000 rows and 2 MB. Rows with a duplicate email or phone,
+              or invalid data, are skipped and listed in a report. Imported contacts are assigned to you.
+              <a href="#" class="text-primary underline" (click)="$event.preventDefault(); downloadTemplate()">Download sample template</a>
+            </p>
+            <label class="block border-2 border-dashed rounded-xl p-6 text-center text-sm cursor-pointer"
+                   [class]="dragging() ? 'border-primary bg-primary-50' : 'border-slate-300'"
+                   (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)">
+              @if (file(); as f) { <span class="font-medium">{{ f.name }}</span> <span class="text-slate-500">({{ (f.size / 1024).toFixed(1) }} KB)</span> }
+              @else { Drag a .csv file here, or click to choose }
+              <input type="file" accept=".csv,text/csv" class="hidden" (change)="onPick($event)" />
+            </label>
+            @if (error()) { <p class="error">{{ error() }}</p> }
+            <div class="flex justify-end gap-2">
+              <button class="btn-secondary" (click)="importOpen.set(false)">Cancel</button>
+              <button class="btn-primary" [disabled]="!file() || uploading()" (click)="upload()">{{ uploading() ? 'Importing…' : 'Import' }}</button>
+            </div>
+          } @else {
+            <div class="grid grid-cols-2 gap-3 text-center">
+              <div class="rounded-lg bg-emerald-50 p-3"><p class="text-2xl font-semibold text-success">{{ result()!.imported }}</p><p class="text-xs text-slate-500">Imported</p></div>
+              <div class="rounded-lg bg-amber-50 p-3"><p class="text-2xl font-semibold text-amber-700">{{ result()!.skipped }}</p><p class="text-xs text-slate-500">Skipped</p></div>
+            </div>
+            @if (result()!.errorsCsv) { <button class="btn-secondary w-full" (click)="downloadErrors()">Download errors.csv</button> }
+            <div class="flex justify-end"><button class="btn-primary" (click)="importOpen.set(false)">Done</button></div>
+          }
+        </div>
       </div>
     }
 
@@ -93,12 +142,29 @@ export class LeadsPage implements OnInit {
   auth = inject(AuthService);
 
   contacts = signal<Contact[]>([]);
+  page = signal(1);
+  total = signal(0);
+  search = signal('');
+  readonly pageSize = 50;
+  pages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
+  rangeText = computed(() => {
+    const t = this.total();
+    if (!t) return '';
+    const from = (this.page() - 1) * this.pageSize + 1;
+    return `Showing ${from}–${Math.min(t, from + this.pageSize - 1)} of ${t}`;
+  });
+  private searchTimer: ReturnType<typeof setTimeout> | undefined;
   reps = signal<User[]>([]);
   formOpen = signal(false);
   editing = signal<Contact | null>(null);
   activityFor = signal<Contact | null>(null);
   notes = signal<ActivityNote[]>([]);
   error = signal('');
+  importOpen = signal(false);
+  dragging = signal(false);
+  uploading = signal(false);
+  file = signal<File | null>(null);
+  result = signal<ImportResult | null>(null);
 
   form = this.fb.group({
     fullName: ['', [Validators.required, Validators.maxLength(150)]],
@@ -114,7 +180,60 @@ export class LeadsPage implements OnInit {
     if (this.auth.isAdmin()) this.api.users().subscribe(u => this.reps.set(u.filter(x => x.isActive)));
   }
 
-  load() { this.api.contacts().subscribe(c => this.contacts.set(c)); }
+  load() {
+    this.api.contactsPage(this.page(), this.pageSize, this.search()).subscribe({
+      next: r => {
+        this.total.set(r.total);
+        if (r.items.length === 0 && r.total > 0 && this.page() > 1) { this.page.set(this.pages()); this.load(); return; }
+        this.contacts.set(r.items);
+      },
+      error: e => this.error.set(errorMessage(e)),
+    });
+  }
+
+  goTo(p: number) { this.page.set(Math.min(Math.max(1, p), this.pages())); this.load(); }
+
+  onSearch(v: string) {
+    this.search.set(v);
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => { this.page.set(1); this.load(); }, 300);
+  }
+
+  exportCsv() {
+    this.error.set('');
+    this.api.exportCsv('contacts').subscribe({
+      next: b => ApiService.saveBlob(b, `contacts-${new Date().toISOString().substring(0, 10)}.csv`),
+      error: e => this.error.set(errorMessage(e)),
+    });
+  }
+
+  openImport() { this.error.set(''); this.file.set(null); this.result.set(null); this.importOpen.set(true); }
+  downloadTemplate() { this.api.downloadCsv('contacts/csv-template', 'contacts-template.csv'); }
+
+  private setFile(f: File | undefined) {
+    this.error.set('');
+    if (!f) return;
+    if (!f.name.toLowerCase().endsWith('.csv')) { this.error.set('Only .csv files are accepted.'); return; }
+    if (f.size > 2 * 1024 * 1024) { this.error.set('The file is larger than 2 MB.'); return; }
+    this.file.set(f);
+  }
+  onPick(e: Event) { this.setFile((e.target as HTMLInputElement).files?.[0]); }
+  onDrop(e: DragEvent) { e.preventDefault(); this.dragging.set(false); this.setFile(e.dataTransfer?.files?.[0]); }
+
+  upload() {
+    const f = this.file();
+    if (!f) return;
+    this.uploading.set(true); this.error.set('');
+    this.api.importContacts(f).subscribe({
+      next: r => { this.uploading.set(false); this.result.set(r); this.load(); },
+      error: e => { this.uploading.set(false); this.error.set(errorMessage(e)); },
+    });
+  }
+
+  downloadErrors() {
+    const csv = this.result()?.errorsCsv;
+    if (csv) ApiService.saveBlob(new Blob(['\uFEFF' + csv], { type: 'text/csv' }), 'errors.csv');
+  }
 
   openForm(c: Contact | null) {
     this.error.set('');

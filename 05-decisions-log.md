@@ -18,3 +18,13 @@
 |---|---|---|
 | Can a Sales Rep create their own leads, or does the Admin assign all leads to them? | Sales Manager | Before Sprint 1 |
 | Does the system need downloadable PDF invoices in Phase 1, or only an on-screen printable view? | Product Owner | Before Sprint 1 |
+
+
+
+## Phase 2 · Architecture & Product Decisions
+
+* **D-01 (Backward Compatibility):** Existing hardcoded Phase 1 deal stages will be migrated into a `pipeline_stages` table without altering deal IDs or historical data.
+* **D-02 (Invoice Exchange Rate Locking):** When a multi-currency invoice is created, the active exchange rate relative to the base currency (e.g., PKR) is saved directly on the invoice (`locked_exchange_rate`) so historical KPIs never shift when rates change later.
+* **D-03 (Partial Payments Ledger):** Every installment is stored as an individual row in a `payments` table. Invoice status (`Unpaid`, `Partially Paid`, `Paid`) is auto-calculated from the sum of payments.
+* **D-04 (CSV Import Behavior):** Duplicate rows (matching existing normalized email or phone) or invalid rows are skipped rather than failing the entire upload, and returned in a downloadable `errors.csv` file.
+* **D-05 (Immutable Final Stages):** Admins can add, rename, and reorder middle pipeline stages, but `Won` and `Lost` remain system-locked final states.

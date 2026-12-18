@@ -2,8 +2,8 @@ import { CurrencyPipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService } from '../core/api.service';
-import { errorMessage } from '../core/auth';
-import { Contact, Deal, DealStage, STAGES, STAGE_LABEL } from '../core/models';
+import { AuthService, errorMessage } from '../core/auth';
+import { Contact, Deal, PipelineStage } from '../core/models';
 
 @Component({
   selector: 'app-deals',
@@ -16,29 +16,30 @@ import { Contact, Deal, DealStage, STAGES, STAGE_LABEL } from '../core/models';
           <button class="px-3 py-2 text-sm" [class]="view() === 'board' ? 'bg-primary text-white' : 'bg-white'" (click)="view.set('board')">Board</button>
           <button class="px-3 py-2 text-sm" [class]="view() === 'table' ? 'bg-primary text-white' : 'bg-white'" (click)="view.set('table')">Table</button>
         </div>
+        @if (auth.isAdmin()) { <button class="btn-secondary" (click)="exportCsv()">Export CSV</button> }
         <button class="btn-primary" (click)="openNew()">+ New deal</button>
       </div>
     </div>
     @if (error()) { <p class="error mb-3">{{ error() }}</p> }
 
     @if (view() === 'board') {
-      <div class="grid gap-4 md:grid-cols-5">
-        @for (s of stages; track s) {
+      <div class="grid gap-4 overflow-x-auto" [style.grid-template-columns]="'repeat(' + stages().length + ', minmax(14rem, 1fr))'">
+        @for (s of stages(); track s.id) {
           <div class="bg-slate-100 rounded-xl p-3 min-h-64"
                (dragover)="$event.preventDefault()" (drop)="drop(s)">
             <div class="flex items-center justify-between mb-3">
-              <h3 class="text-sm font-semibold" [class]="s === 'Won' ? 'text-success' : s === 'Lost' ? 'text-danger' : 'text-slate-700'">{{ label[s] }}</h3>
-              <span class="text-xs text-slate-500">{{ byStage()[s].length }}</span>
+              <h3 class="text-sm font-semibold" [class]="s.isSystemLocked && s.name === 'Won' ? 'text-success' : s.isSystemLocked && s.name === 'Lost' ? 'text-danger' : 'text-slate-700'">{{ s.name }}</h3>
+              <span class="text-xs text-slate-500">{{ byStage()[s.id].length }}</span>
             </div>
             <div class="space-y-2">
-              @for (d of byStage()[s]; track d.id) {
+              @for (d of byStage()[s.id]; track d.id) {
                 <div class="card p-3 cursor-grab" draggable="true" (dragstart)="dragging = d">
                   <p class="text-sm font-medium">{{ d.title }}</p>
                   <p class="text-xs text-slate-500">{{ d.contactName }}</p>
                   <p class="text-sm mt-1 font-semibold">{{ d.value | currency }}</p>
                   @if (d.lossReason) { <p class="text-xs text-danger mt-1">Reason: {{ d.lossReason }}</p> }
-                  <select class="input mt-2 text-xs py-1" [value]="d.stage" (change)="request(d, $any($event.target).value); $any($event.target).value = d.stage">
-                    @for (o of stages; track o) { <option [value]="o">{{ label[o] }}</option> }
+                  <select class="input mt-2 text-xs py-1" (change)="request(d, +$any($event.target).value); $any($event.target).value = d.stageId">
+                    @for (o of stages(); track o.id) { <option [value]="o.id" [selected]="o.id === d.stageId">{{ o.name }}</option> }
                   </select>
                 </div>
               }
@@ -55,8 +56,8 @@ import { Contact, Deal, DealStage, STAGES, STAGE_LABEL } from '../core/models';
               <tr>
                 <td class="td font-medium">{{ d.title }}</td><td class="td">{{ d.contactName }}</td><td class="td">{{ d.assignedToName }}</td>
                 <td class="td">
-                  <select class="input py-1" [value]="d.stage" (change)="request(d, $any($event.target).value); $any($event.target).value = d.stage">
-                    @for (o of stages; track o) { <option [value]="o">{{ label[o] }}</option> }
+                  <select class="input py-1" (change)="request(d, +$any($event.target).value); $any($event.target).value = d.stageId">
+                    @for (o of stages(); track o.id) { <option [value]="o.id" [selected]="o.id === d.stageId">{{ o.name }}</option> }
                   </select>
                   @if (d.lossReason) { <p class="text-xs text-danger mt-1">{{ d.lossReason }}</p> }
                 </td>
@@ -109,21 +110,28 @@ import { Contact, Deal, DealStage, STAGES, STAGE_LABEL } from '../core/models';
 export class DealsPage implements OnInit {
   private api = inject(ApiService);
   private fb = inject(FormBuilder);
+  auth = inject(AuthService);
 
-  stages = STAGES;
-  label = STAGE_LABEL;
+  stages = signal<PipelineStage[]>([]);
+  lostStage = computed(() => this.stages().find(s => s.isSystemLocked && s.name === 'Lost'));
   view = signal<'board' | 'table'>('board');
   deals = signal<Deal[]>([]);
   contacts = signal<Contact[]>([]);
   error = signal('');
+  exportCsv() {
+    this.api.exportCsv('deals').subscribe({
+      next: b => ApiService.saveBlob(b, `deals-${new Date().toISOString().substring(0, 10)}.csv`),
+      error: e => this.error.set(errorMessage(e)),
+    });
+  }
   modalError = signal('');
   lossFor = signal<Deal | null>(null);
   newOpen = signal(false);
   dragging: Deal | null = null;
 
   byStage = computed(() => {
-    const m = Object.fromEntries(STAGES.map(s => [s, [] as Deal[]])) as Record<DealStage, Deal[]>;
-    for (const d of this.deals()) m[d.stage].push(d);
+    const m: Record<number, Deal[]> = Object.fromEntries(this.stages().map(s => [s.id, [] as Deal[]]));
+    for (const d of this.deals()) (m[d.stageId] ??= []).push(d);
     return m;
   });
 
@@ -134,35 +142,35 @@ export class DealsPage implements OnInit {
     contactId: [null as number | null, Validators.required],
   });
 
-  ngOnInit() { this.load(); this.api.contacts().subscribe(c => this.contacts.set(c)); }
+  ngOnInit() { this.load(); this.api.contacts().subscribe(c => this.contacts.set(c)); this.api.pipelineStages().subscribe(s => this.stages.set(s)); }
   load() { this.api.deals().subscribe(d => this.deals.set(d)); }
 
-  drop(stage: DealStage) {
+  drop(stage: PipelineStage) {
     const d = this.dragging;
     this.dragging = null;
-    if (d) this.request(d, stage);
+    if (d) this.request(d, stage.id);
   }
 
   /** Moves a deal; Lost first opens the mandatory reason modal. */
-  request(d: Deal, stage: DealStage) {
+  request(d: Deal, stageId: number) {
     this.error.set('');
-    if (stage === d.stage) return;
-    if (stage === 'Lost') {
+    if (stageId === d.stageId) return;
+    if (stageId === this.lostStage()?.id) {
       this.modalError.set('');
       this.lossForm.reset({ reason: '' });
       this.lossFor.set(d);
       return;
     }
-    this.move(d, stage, null);
+    this.move(d, stageId, null);
   }
 
   confirmLoss(d: Deal) {
     if (this.lossForm.invalid) return;
-    this.move(d, 'Lost', this.lossForm.getRawValue().reason.trim());
+    this.move(d, this.lostStage()!.id, this.lossForm.getRawValue().reason.trim());
   }
 
-  private move(d: Deal, stage: DealStage, reason: string | null) {
-    this.api.moveDeal(d.id, stage, reason).subscribe({
+  private move(d: Deal, stageId: number, reason: string | null) {
+    this.api.moveDeal(d.id, stageId, reason).subscribe({
       next: u => { this.deals.update(list => list.map(x => (x.id === u.id ? u : x))); this.lossFor.set(null); },
       error: e => { const m = errorMessage(e); this.lossFor() ? this.modalError.set(m) : this.error.set(m); },
     });

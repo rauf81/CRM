@@ -70,3 +70,15 @@
 - No external design (Figma/Canva) or wireframe was provided, so this describes the built UI only.
 - Mobile layout is only partly known: the code uses responsive columns, but small-screen behaviour was not tested in a browser.
 - The list of payment methods is defined in `core/models.ts` and is not copied here.
+
+
+
+## Phase 2 · UI Design & Screen Specifications
+
+* **Contacts Header:** Add `Import CSV` (opens drag-and-drop modal with sample template & error report download) and `Export CSV` buttons.
+* **Invoice Detail & Creation:** Add `Currency` selector on create form; add `+ Add Payment` modal and a **Payment History Ledger** table on invoice view; show `Partially Paid` badge.
+* **Admin Settings Tabs:** Add three new tabs:
+  1. `Pipeline` (`/settings/pipeline`): Sortable stage list with inline rename, `+ Add Stage`, and locked `Won`/`Lost` rows at the bottom.
+  2. `Currencies & Reminders` (`/settings/automation`): Editable exchange rate table + Email/WhatsApp reminder toggles.
+  3. `Audit Logs` (`/settings/audit-logs`): Filterable, read-only table with a JSON diff drawer.
+* **Dashboard KPIs:** Update Pending Invoices to show remaining `balance_due` and display base-currency conversion note.

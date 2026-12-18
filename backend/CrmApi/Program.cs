@@ -1,6 +1,7 @@
 using System.Text;
 using CrmApi.Auth;
 using CrmApi.Data;
+using CrmApi.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -18,6 +19,12 @@ builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptio
 builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<AuditService>();   // SEC-10: was never registered
+
+// --- Phase 2 reminders (US-2.3, US-2.4): dry-run unless ENABLE_LIVE_NOTIFICATIONS=true ---
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<ReminderJobs>();
+builder.Services.AddHostedService<ReminderWorker>();
 
 var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
           ?? throw new InvalidOperationException("Missing 'Jwt' configuration section.");
@@ -129,3 +136,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Lets CrmApi.Tests start the API in memory (WebApplicationFactory).
+public partial class Program;

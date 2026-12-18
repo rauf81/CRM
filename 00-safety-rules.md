@@ -37,3 +37,25 @@ If you are unsure, don't paste it. Ask the Developer.
 ## If something slips
 
 Stop. Delete the message or the chat. Tell the trainer straight away so it can be handled through your company process. A quick report causes far less trouble than a hidden mistake.
+
+
+
+## Phase 2 · Additional Safety & Guardrail Rules
+
+### 1. CSV Import & File Upload Safety
+* **File Validation:** Only accept `.csv` MIME types (`text/csv`, `application/vnd.ms-excel`). Reject files larger than **2 MB** or exceeding **1,000 rows**.
+* **CSV Formula Injection Protection:** Sanitize all imported string fields starting with `=`, `+`, `-`, or `@` by prefixing a single quote (`'`) so exported CSVs never execute malicious formulas in Excel.
+* **Atomic Row Processing:** Wrap individual row inserts safely so a malformed row skips cleanly with an error reason instead of crashing the server.
+
+### 2. Automated Messaging (WhatsApp & Email) Guardrails
+* **Idempotency / Anti-Spam:** Never send a reminder without first checking `reminder_logs`. A lead SLA alert must fire **at most once** per deal; overdue invoice alerts must respect the cooldown period (max 3 reminders, 3 days apart).
+* **Dry-Run / Sandbox Mode:** If `ENABLE_LIVE_NOTIFICATIONS` is not explicitly set to `true` in `.env`, log reminders to the console/database without hitting external WhatsApp/SMTP APIs.
+* **No Hardcoded Credentials:** All WhatsApp API tokens, phone IDs, and SMTP secrets must strictly reside in environment variables.
+
+### 3. Financial & Multi-Currency Integrity
+* **Strict Overpayment Prevention:** Backend validation must reject any partial payment where `payment.amount > (invoice.total - invoice.amount_paid)` or `payment.amount <= 0`.
+* **Immutable Exchange Rates:** Once an invoice is generated, its `locked_exchange_rate` must never be altered by subsequent Admin updates to the `currencies` table.
+
+### 4. Pipeline & Audit Log Protection
+* **System-Locked Stages:** Backend middleware must block any `DELETE` or `RENAME` request on `Won` and `Lost` pipeline stages, regardless of UI state.
+* **Append-Only Audit Logs:** The `audit_logs` table must never have `UPDATE` or `DELETE` API endpoints—even for Admins.

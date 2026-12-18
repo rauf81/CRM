@@ -3,7 +3,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth';
-import { Dashboard, Deal, STAGES, STAGE_LABEL } from '../core/models';
+import { Dashboard, Deal, PipelineStage } from '../core/models';
 import { ThemeService } from '../core/theme';
 
 /** Dashboard with four layouts: teal = greeting banner, indigo = icon KPIs + segmented pipeline,
@@ -24,7 +24,7 @@ import { ThemeService } from '../core/theme';
             @for (k of kpis(); track k.label) {
               <div class="card p-5 flex items-center gap-4">
                 <div class="h-11 w-11 rounded-xl bg-primary-50 text-primary flex items-center justify-center text-lg font-semibold">{{ k.icon }}</div>
-                <div><p class="text-xs text-slate-500">{{ k.label }}</p><p class="text-2xl font-semibold">{{ k.text }}</p></div>
+                <div><p class="text-xs text-slate-500">{{ k.label }}</p><p class="text-2xl font-semibold">{{ k.text }}</p>@if (k.note) { <p class="text-xs text-slate-500 mt-0.5">{{ k.note }}</p> }</div>
               </div>
             }
           </div>
@@ -51,7 +51,7 @@ import { ThemeService } from '../core/theme';
           </div>
           <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 mt-5">
             @for (k of kpis(); track k.label) {
-              <div class="card p-5 border-l-4 border-l-primary"><p class="text-xs uppercase tracking-wide text-slate-500">{{ k.label }}</p><p class="text-2xl font-semibold mt-1">{{ k.text }}</p></div>
+              <div class="card p-5 border-l-4 border-l-primary"><p class="text-xs uppercase tracking-wide text-slate-500">{{ k.label }}</p><p class="text-2xl font-semibold mt-1">{{ k.text }}</p>@if (k.note) { <p class="text-xs text-slate-500 mt-0.5">{{ k.note }}</p> }</div>
             }
           </div>
         }
@@ -68,7 +68,7 @@ import { ThemeService } from '../core/theme';
           </section>
           <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 mt-5">
             @for (k of kpis(); track k.label) {
-              <div class="card p-5"><p class="label">{{ k.label }}</p><p class="text-3xl font-semibold">{{ k.text }}</p></div>
+              <div class="card p-5"><p class="label">{{ k.label }}</p><p class="text-3xl font-semibold">{{ k.text }}</p>@if (k.note) { <p class="text-xs text-slate-500 mt-0.5">{{ k.note }}</p> }</div>
             }
           </div>
         }
@@ -80,30 +80,30 @@ import { ThemeService } from '../core/theme';
           @switch (theme.current()) {
             @case ('indigo') {
               <div class="flex h-4 rounded-full overflow-hidden bg-slate-100">
-                @for (s of stageRows(); track s.stage) { <div [style.width.%]="s.share" [style.background]="s.color" [title]="label[s.stage] + ': ' + s.count"></div> }
+                @for (s of stageRows(); track s.id) { <div [style.width.%]="s.share" [style.background]="s.color" [title]="s.name + ': ' + s.count"></div> }
               </div>
               <ul class="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
-                @for (s of stageRows(); track s.stage) {
-                  <li><span class="inline-block h-2.5 w-2.5 rounded-full mr-1.5" [style.background]="s.color"></span><span class="text-slate-500">{{ label[s.stage] }}</span><p class="text-xl font-semibold">{{ s.count }}</p></li>
+                @for (s of stageRows(); track s.id) {
+                  <li><span class="inline-block h-2.5 w-2.5 rounded-full mr-1.5" [style.background]="s.color"></span><span class="text-slate-500">{{ s.name }}</span><p class="text-xl font-semibold">{{ s.count }}</p></li>
                 }
               </ul>
             }
             @case ('dark') {
               <div class="flex items-end gap-4 h-44">
-                @for (s of stageRows(); track s.stage) {
+                @for (s of stageRows(); track s.id) {
                   <div class="flex-1 flex flex-col items-center justify-end h-full gap-2">
                     <span class="text-sm font-medium">{{ s.count }}</span>
                     <div class="w-full rounded-t-lg min-h-1" [style.height.%]="s.pct * 0.8" [style.background]="s.color"></div>
-                    <span class="text-xs text-slate-500">{{ label[s.stage] }}</span>
+                    <span class="text-xs text-slate-500">{{ s.name }}</span>
                   </div>
                 }
               </div>
             }
             @default {
               <div class="space-y-3">
-                @for (s of stageRows(); track s.stage) {
+                @for (s of stageRows(); track s.id) {
                   <div class="grid grid-cols-[6.5rem_1fr_2rem] items-center gap-3 text-sm">
-                    <span class="text-slate-500">{{ label[s.stage] }}</span>
+                    <span class="text-slate-500">{{ s.name }}</span>
                     <div class="h-3 rounded-full bg-slate-100"><div class="h-3 rounded-full" [style.width.%]="s.pct" [style.background]="s.color"></div></div>
                     <span class="text-right font-medium">{{ s.count }}</span>
                   </div>
@@ -143,7 +143,7 @@ import { ThemeService } from '../core/theme';
               <tr>
                 <td class="td font-medium">{{ x.title }}</td><td class="td">{{ x.contactName }}</td>
                 <td class="td">
-                  <span class="badge" [class]="x.stage === 'Won' ? 'bg-emerald-100 text-emerald-700' : x.stage === 'Lost' ? 'bg-red-100 text-red-700' : 'bg-primary-50 text-primary'">{{ label[x.stage] }}</span>
+                  <span class="badge" [class]="x.stage === 'Won' ? 'bg-emerald-100 text-emerald-700' : x.stage === 'Lost' ? 'bg-red-100 text-red-700' : 'bg-primary-50 text-primary'">{{ x.stage }}</span>
                 </td>
                 <td class="td text-right">{{ x.value | currency }}</td>
               </tr>
@@ -161,12 +161,17 @@ export class DashboardPage implements OnInit {
   theme = inject(ThemeService);
   data = signal<Dashboard | null>(null);
   deals = signal<Deal[]>([]);
-  label = STAGE_LABEL;
+  stages = signal<PipelineStage[]>([]);
 
   private colors: Record<string, string> = {
     New: 'color-mix(in srgb, var(--color-primary) 40%, white)', Contacted: 'color-mix(in srgb, var(--color-primary) 70%, white)',
-    ProposalSent: 'var(--color-primary)', Won: 'var(--color-success)', Lost: 'var(--color-danger)',
+    'Proposal Sent': 'var(--color-primary)', Won: 'var(--color-success)', Lost: 'var(--color-danger)',
   };
+
+  /** Custom stages get a tint of the primary colour. */
+  private colorFor(name: string, i: number) {
+    return this.colors[name] ?? `color-mix(in srgb, var(--color-primary) ${25 + ((i * 17) % 55)}%, white)`;
+  }
 
   firstName = computed(() => (this.auth.user()?.fullName ?? '').split(' ')[0]);
   greeting() {
@@ -178,23 +183,24 @@ export class DashboardPage implements OnInit {
     const d = this.data();
     if (!d) return [];
     return [
-      { label: 'Total leads', text: String(d.totalLeads), icon: '◉' },
-      { label: 'Active deals value', text: this.cur.transform(d.activeDealsValue) ?? '', icon: '◆' },
-      { label: 'Paid revenue', text: this.cur.transform(d.paidRevenue) ?? '', icon: '$' },
-      { label: 'Unpaid invoices', text: String(d.unpaidInvoices), icon: '!' },
+      { label: 'Total leads', text: String(d.totalLeads), icon: '◉', note: '' },
+      { label: 'Active deals value', text: this.cur.transform(d.activeDealsValue, d.baseCurrency) ?? '', icon: '◆', note: '' },
+      { label: 'Paid revenue', text: this.cur.transform(d.paidRevenue, d.baseCurrency) ?? '', icon: '$', note: `Payments received, converted to ${d.baseCurrency}` },
+      { label: 'Pending invoices', text: this.cur.transform(d.pendingBalance, d.baseCurrency) ?? '', icon: '!', note: `${d.unpaidInvoices} open · balance in ${d.baseCurrency}` },
     ];
   });
 
   stageRows = computed(() => {
     const all = this.deals();
-    const counts = STAGES.map(s => ({ stage: s, count: all.filter(d => d.stage === s).length }));
+    const counts = this.stages().map((s, i) => ({ id: s.id, name: s.name, color: this.colorFor(s.name, i), count: all.filter(d => d.stageId === s.id).length }));
     const max = Math.max(1, ...counts.map(c => c.count));
     const total = Math.max(1, counts.reduce((n, c) => n + c.count, 0));
-    return counts.map(c => ({ ...c, pct: (c.count / max) * 100, share: (c.count / total) * 100, color: this.colors[c.stage] }));
+    return counts.map(c => ({ ...c, pct: (c.count / max) * 100, share: (c.count / total) * 100 }));
   });
 
   ngOnInit() {
     this.api.dashboard().subscribe(d => this.data.set(d));
     this.api.deals().subscribe(d => this.deals.set(d));
+    this.api.pipelineStages().subscribe(s => this.stages.set(s));
   }
 }

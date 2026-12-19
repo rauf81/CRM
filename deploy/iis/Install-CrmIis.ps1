@@ -21,13 +21,16 @@ param(
     [string]$SiteName = 'CrmPortal',
     [string]$PoolName = 'CrmPool',
     [string]$PhysicalPath = 'C:\inetpub\crm',
-    [string]$PackagePath = (Join-Path $PSScriptRoot 'package')
+    [string]$PackagePath
 )
 
 $ErrorActionPreference = 'Stop'
+# Folder of this script ($PSScriptRoot can be empty in some Windows PowerShell sessions)
+$here = if ($PSScriptRoot) { $PSScriptRoot } elseif ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyCommand.Path } else { (Get-Location).Path }
+if (-not $PackagePath) { $PackagePath = Join-Path $here 'package' }
 
 # ---- checks --------------------------------------------------------------------------------------
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrator')
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) { throw 'Run this script in an elevated (Administrator) PowerShell.' }
 if (-not (Test-Path (Join-Path $PackagePath 'CrmApi.dll'))) { throw "No package at $PackagePath. Run Build-IisPackage.ps1 first." }
 if (-not $ConnectionString -and -not $SqlServer) { throw 'Give -SqlServer (uses Windows login of the app pool) or -ConnectionString.' }

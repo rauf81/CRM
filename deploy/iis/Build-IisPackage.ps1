@@ -3,10 +3,13 @@
   Run from anywhere:  powershell -File deploy\iis\Build-IisPackage.ps1
   Output: deploy\iis\package   (git-ignored)
 #>
-param([string]$Output = (Join-Path $PSScriptRoot 'package'))
+param([string]$Output)
 
 $ErrorActionPreference = 'Stop'
-$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+# Folder of this script ($PSScriptRoot can be empty in some Windows PowerShell sessions)
+$here = if ($PSScriptRoot) { $PSScriptRoot } elseif ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyCommand.Path } else { (Get-Location).Path }
+if (-not $Output) { $Output = Join-Path $here 'package' }
+$root = (Resolve-Path (Join-Path $here '..\..')).Path
 
 if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 
